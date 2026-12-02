@@ -1,2 +1,19 @@
-# Generated Unity package files should only be committed when on the unity-package branch
-/Packages
+# Generated documentation and build output
+/site/
+/bin/
+/dist/
+/docs
+*.exe
+*.test
+
+# Coverage and profiling output
+/coverage.out
+/coverage.html
+*.prof
+
+# Local workspace and editor files
+go.work
+go.work.sum
+.idea/
+.vscode/
+.DS_Store

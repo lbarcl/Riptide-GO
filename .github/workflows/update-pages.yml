@@ -1,31 +1,43 @@
-name: Update Documentation Site
+name: Test Go and Publish Documentation
 
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: documentation-site
+  cancel-in-progress: false
+
 jobs:
   publish-docs:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
-      - name: Dotnet Setup
-        uses: actions/setup-dotnet@v3
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
-          dotnet-version: 7.x
+          go-version-file: go.mod
+          cache: false
 
-      - name: Install docfx
-        run: dotnet tool install -g docfx --version 2.70.1
+      - name: Test
+        run: go test ./...
 
-      - name: Build
-        run: docfx Docs/docfx.json
+      - name: Vet
+        run: go vet ./...
 
-      - name: Deploy
-        uses: JamesIves/github-pages-deploy-action@releases/v4
+      - name: Build documentation
+        run: go run ./cmd/docs -out site
+
+      - name: Deploy documentation
+        uses: JamesIves/github-pages-deploy-action@v4
         with:
           branch: gh-pages
-          folder: Docs/_site
-          commit-message: Update site
+          folder: site
+          commit-message: Update Go documentation
