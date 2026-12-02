@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riptide-GO documentation</title>
+  <style>
+    body { max-width: 72rem; margin: 3rem auto; padding: 0 1.25rem; font: 1rem/1.6 system-ui, sans-serif; color: #172b3a; background: #fafcfe; }
+    a { color: #005ea8; }
+    nav a { margin-right: 1.25rem; }
+    pre { padding: 1.25rem; overflow: auto; background: #edf2f7; border: 1px solid #cbd5df; border-radius: .4rem; font-size: .9rem; }
+    code { font-family: ui-monospace, monospace; }
+    h1, h2 { line-height: 1.25; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Riptide-GO</h1>
+    <p>Go networking with Riptide-compatible UDP and TCP packet formats.</p>
+    <nav aria-label="Documentation">
+      <a href="#getting-started">Getting started</a>
+      <a href="#api">API reference</a>
+      <a href="https://github.com/lbarcl/Riptide-GO/blob/main/README.md">Usage guide</a>
+      <a href="https://github.com/lbarcl/Riptide-GO">Source</a>
+    </nav>
+  </header>
+  <main>
+    <section id="getting-started">
+      <h2>Getting started</h2>
+      <p>Install with Go 1.22 or newer:</p>
+      <pre><code>go get github.com/lbarcl/Riptide-GO</code></pre>
+      <p>Import the module as <code>riptide</code>. Create UDP peers with <code>NewServer()</code> and <code>NewClient()</code>, or TCP peers with <code>NewTCPServer()</code> and <code>NewTCPClient()</code>.</p>
+      <p>Register callbacks or message handlers, start the server, connect the client, and call <code>Update()</code> regularly on each peer. Use each peer from one goroutine. See the usage guide for complete server and client examples and compatibility limits.</p>
+    </section>
+    <section id="api">
+      <h2>API reference</h2>
+      <p>Generated from the exported Go declarations and comments in this revision.</p>
+      <pre><code>package riptide // import &#34;github.com/lbarcl/Riptide-GO&#34;
+
+
+CONSTANTS
+
+const DefaultMaxPayloadSize = 1225
+const MaxHeaderSize = 44
+
+FUNCTIONS
+
+func GetSerializable[T MessageSerializable](m *Message, create func() T) T
+func GetSerializables[T MessageSerializable](m *Message, create func() T, amount ...int) []T
+func MaxPayloadSize() int
+func MaxSize() int
+func SetMaxPayloadSize(size int) error
+    SetMaxPayloadSize must be called before starting any client or server.
+
+
+TYPES
+
+type Client struct {
+	Connection            *Connection
+	Connected             func()
+	ConnectionFailed      func(RejectReason, *Message)
+	MessageReceived       func(uint16, *Message)
+	Disconnected          func(DisconnectReason, *Message)
+	ClientConnected       func(uint16)
+	ClientDisconnected    func(uint16)
+	Handlers              map[uint16]func(*Message)
+	HeartbeatInterval     time.Duration
+	ConnectTimeoutTime    time.Duration
+	MaxConnectionAttempts int
+
+	// Has unexported fields.
+}
+    Client is a Riptide UDP client. Call Update regularly to receive messages,
+    send heartbeats, and resend reliable packets.
+
+func NewClient() *Client
+
+func NewTCPClient() *Client
+
+func (c *Client) Connect(address string, data ...*Message) error
+    Connect starts the Riptide UDP handshake. address may be an IPv4 or IPv6
+    host:port. Optional data must be an empty-header Message created with
+    Create().
+
+func (c *Client) Disconnect()
+
+func (c *Client) ID() uint16
+
+func (c *Client) IsConnected() bool
+
+func (c *Client) IsConnecting() bool
+
+func (c *Client) IsPending() bool
+
+func (c *Client) Send(message *Message) (uint16, error)
+
+func (c *Client) Update() error
+    Update polls available UDP packets and runs callbacks on the caller&#39;s
+    goroutine.
+
+type Connection struct {
+	ID                        uint16
+	RTT                       int16
+	SmoothRTT                 int16
+	TimeoutTime               time.Duration
+	CanTimeout                bool
+	CanQualityDisconnect      bool
+	MaxAvgSendAttempts        int
+	AvgSendAttemptsResilience int
+	MaxSendAttempts           int
+	MaxNotifyLoss             float32
+	NotifyLossResilience      int
+	Metrics                   *ConnectionMetrics
+	NotifyDelivered           func(uint16)
+	NotifyLost                func(uint16)
+	NotifyReceived            func(*Message)
+	ReliableDelivered         func(uint16)
+
+	// Has unexported fields.
+}
+    Connection holds the protocol state shared by UDP clients and servers.
+    Callbacks run during Update on the calling goroutine.
+
+func (c *Connection) IsConnected() bool
+
+func (c *Connection) IsConnecting() bool
+
+func (c *Connection) IsNotConnected() bool
+
+func (c *Connection) IsPending() bool
+
+func (c *Connection) RemoteAddr() *net.UDPAddr
+
+func (c *Connection) RemoteAddress() net.Addr
+
+func (c *Connection) ResetTimeout()
+
+func (c *Connection) Send(message *Message) (uint16, error)
+    Send returns the sequence ID for reliable and notify packets, or zero for
+    unreliable packets.
+
+type ConnectionMetrics struct {
+	UnreliableBytesIn, UnreliableBytesOut, UnreliableIn, UnreliableOut int
+	NotifyBytesIn, NotifyBytesOut, NotifyIn, NotifyOut                 int
+	NotifyDiscarded, NotifyLost, NotifyDelivered                       int
+	RollingNotifyLost, RollingNotifyDelivered                          int
+	ReliableBytesIn, ReliableBytesOut, ReliableIn, ReliableOut         int
+	ReliableDiscarded, ReliableUniques                                 int
+	RollingReliableSends                                               *RollingStat
+
+	// Has unexported fields.
+}
+    ConnectionMetrics counts message payload bytes and deliveries, like Riptide
+    C#.
+
+func NewConnectionMetrics() *ConnectionMetrics
+
+func (m *ConnectionMetrics) BytesIn() int
+
+func (m *ConnectionMetrics) BytesOut() int
+
+func (m *ConnectionMetrics) MessagesIn() int
+
+func (m *ConnectionMetrics) MessagesOut() int
+
+func (m *ConnectionMetrics) Reset()
+    Reset preserves rolling history, as in Riptide C#.
+
+func (m *ConnectionMetrics) RollingNotifyLossRate() float32
+
+type DisconnectReason byte
+
+const (
+	NeverConnected DisconnectReason = iota
+	ConnectionRejected
+	TransportError
+	TimedOut
+	Kicked
+	ServerStopped
+	Disconnected
+	PoorConnection
+)
+type Message struct {
+	SendMode MessageSendMode
+	// Has unexported fields.
+}
+    Message stores bits in the same least-significant-bit-first order as Riptide
+    C#.
+
+func Create() *Message
+
+func CreateMessage(mode MessageSendMode) *Message
+
+func CreateMessageWithID(mode MessageSendMode, id uint16) *Message
+
+func MessageFromBytes(data []byte) (*Message, error)
+
+func (m *Message) AddBits(value uint64, amount int) *Message
+
+func (m *Message) AddBool(v bool) *Message
+
+func (m *Message) AddBools(v []bool, includeLength ...bool) *Message
+
+func (m *Message) AddByte(v byte) *Message
+
+func (m *Message) AddBytes(value []byte, includeLength ...bool) *Message
+
+func (m *Message) AddBytesRange(value []byte, startIndex, amount int, includeLength ...bool) *Message
+
+func (m *Message) AddDouble(v float64) *Message
+
+func (m *Message) AddDoubles(v []float64, includeLength ...bool) *Message
+
+func (m *Message) AddFloat(v float32) *Message
+
+func (m *Message) AddFloats(v []float32, includeLength ...bool) *Message
+
+func (m *Message) AddInt(v int32) *Message
+
+func (m *Message) AddInts(v []int32, includeLength ...bool) *Message
+
+func (m *Message) AddLong(v int64) *Message
+
+func (m *Message) AddLongs(v []int64, includeLength ...bool) *Message
+
+func (m *Message) AddMessage(other *Message) *Message
+
+func (m *Message) AddMessageBits(other *Message, amount, startBit int) *Message
+
+func (m *Message) AddSByte(v int8) *Message
+
+func (m *Message) AddSBytes(v []int8, includeLength ...bool) *Message
+
+func (m *Message) AddSerializable(value MessageSerializable) *Message
+
+func (m *Message) AddSerializables(values []MessageSerializable, includeLength ...bool) *Message
+
+func (m *Message) AddShort(v int16) *Message
+
+func (m *Message) AddShorts(v []int16, includeLength ...bool) *Message
+
+func (m *Message) AddString(value string) *Message
+
+func (m *Message) AddStrings(v []string, includeLength ...bool) *Message
+
+func (m *Message) AddUInt(v uint32) *Message
+
+func (m *Message) AddUInts(v []uint32, includeLength ...bool) *Message
+
+func (m *Message) AddULong(v uint64) *Message
+
+func (m *Message) AddULongs(v []uint64, includeLength ...bool) *Message
+
+func (m *Message) AddUShort(v uint16) *Message
+
+func (m *Message) AddUShorts(v []uint16, includeLength ...bool) *Message
+
+func (m *Message) AddVarLong(value int64) *Message
+
+func (m *Message) AddVarULong(value uint64) *Message
+
+func (m *Message) Bytes() []byte
+
+func (m *Message) BytesInUse() int
+
+func (m *Message) GetBits(amount int) uint64
+
+func (m *Message) GetBool() bool
+
+func (m *Message) GetBools(amount ...int) []bool
+
+func (m *Message) GetByte() byte
+
+func (m *Message) GetBytes(amount ...int) []byte
+
+func (m *Message) GetDouble() float64
+
+func (m *Message) GetDoubles(amount ...int) []float64
+
+func (m *Message) GetFloat() float32
+
+func (m *Message) GetFloats(amount ...int) []float32
+
+func (m *Message) GetInt() int32
+
+func (m *Message) GetInts(amount ...int) []int32
+
+func (m *Message) GetLong() int64
+
+func (m *Message) GetLongs(amount ...int) []int64
+
+func (m *Message) GetSByte() int8
+
+func (m *Message) GetSBytes(amount ...int) []int8
+
+func (m *Message) GetShort() int16
+
+func (m *Message) GetShorts(amount ...int) []int16
+
+func (m *Message) GetString() string
+
+func (m *Message) GetStrings(amount ...int) []string
+
+func (m *Message) GetUInt() uint32
+
+func (m *Message) GetUInts(amount ...int) []uint32
+
+func (m *Message) GetULong() uint64
+
+func (m *Message) GetULongs(amount ...int) []uint64
+
+func (m *Message) GetUShort() uint16
+
+func (m *Message) GetUShorts(amount ...int) []uint16
+
+func (m *Message) GetVarLong() int64
+
+func (m *Message) GetVarULong() uint64
+
+func (m *Message) PeekBits(amount, startBit int) uint64
+
+func (m *Message) ReadBits() int
+
+func (m *Message) Release()
+    Release is kept for code ported from C#. Go garbage collection manages
+    messages.
+
+func (m *Message) ReserveBits(amount int) *Message
+
+func (m *Message) SetBits(value uint64, amount, startBit int) *Message
+
+func (m *Message) SkipBits(amount int) *Message
+
+func (m *Message) UnreadBits() int
+
+func (m *Message) UnwrittenBits() int
+
+func (m *Message) WrittenBits() int
+
+type MessageRelayFilter struct {
+	// Has unexported fields.
+}
+    MessageRelayFilter selects message IDs which a server forwards to other
+    clients.
+
+func NewMessageRelayFilter(size int, ids ...uint16) *MessageRelayFilter
+
+func (f *MessageRelayFilter) DisableRelay(id uint16)
+
+func (f *MessageRelayFilter) EnableRelay(id uint16)
+
+func (f *MessageRelayFilter) ShouldRelay(id uint16) bool
+
+type MessageSendMode byte
+
+const (
+	Unreliable MessageSendMode = 0
+	Notify     MessageSendMode = 6
+	Reliable   MessageSendMode = 7
+)
+type MessageSerializable interface {
+	Serialize(*Message)
+	Deserialize(*Message)
+}
+
+type RejectReason byte
+
+const (
+	NoConnection RejectReason = iota
+	AlreadyConnected
+	ServerFull
+	Rejected
+	Custom
+)
+type RollingStat struct {
+	// Has unexported fields.
+}
+    RollingStat keeps the most recent sampleSize values.
+
+func NewRollingStat(sampleSize int) *RollingStat
+
+func (r *RollingStat) Add(value float64)
+
+func (r *RollingStat) Mean() float64
+
+func (r *RollingStat) StandardDev() float64
+
+func (r *RollingStat) Variance() float64
+
+type Server struct {
+	ClientConnected    func(*Connection)
+	ConnectionFailed   func(*Connection)
+	MessageReceived    func(*Connection, uint16, *Message)
+	ClientDisconnected func(*Connection, DisconnectReason)
+	HandleConnection   func(*Connection, *Message)
+	Handlers           map[uint16]func(uint16, *Message)
+	RelayFilter        *MessageRelayFilter
+	HeartbeatInterval  time.Duration
+	ConnectTimeoutTime time.Duration
+	MaxClientCount     uint16
+	Port               uint16
+	IsRunning          bool
+
+	// Has unexported fields.
+}
+    Server is a Riptide UDP server. Update dispatches received packets and
+    callbacks.
+
+func NewServer() *Server
+
+func NewTCPServer() *Server
+
+func (s *Server) Accept(c *Connection) error
+
+func (s *Server) ClientCount() int
+
+func (s *Server) Clients() []*Connection
+
+func (s *Server) DisconnectClient(id uint16, data ...*Message) error
+
+func (s *Server) Reject(c *Connection, message *Message) error
+
+func (s *Server) Send(message *Message, toClient uint16) (uint16, error)
+
+func (s *Server) SendToAll(message *Message, except ...uint16) error
+
+func (s *Server) Start(port, maxClientCount uint16) error
+
+func (s *Server) Stop()
+
+func (s *Server) TryGetClient(id uint16) (*Connection, bool)
+
+func (s *Server) Update() error
+
+</code></pre>
+    </section>
+  </main>
+</body>
+</html>
